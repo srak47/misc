@@ -123,11 +123,11 @@ var USERS=["Avani","Aditi"];
 
 /* ---------- storage (per browser; always wrapped) ---------- */
 var KEY="spellingbee.v2", OLD="spellingbee.v1", memoryOnly=false;
-function blank(){ var u={}; USERS.forEach(function(n){u[n]={stats:{}};}); return {lists:[],users:u,cur:USERS[0],voice:""}; }
+function blank(){ var u={}; USERS.forEach(function(n){u[n]={stats:{}};}); return {lists:[],users:u,cur:USERS[0],voice:"",human:true}; }
 function load(){
   var d=null;
   try{ d=JSON.parse(localStorage.getItem(KEY)||"null"); }catch(e){}
-  if(d&&d.users){ USERS.forEach(function(n){ if(!d.users[n]) d.users[n]={stats:{}}; }); d.lists=d.lists||[]; d.voice=d.voice||""; if(USERS.indexOf(d.cur)<0)d.cur=USERS[0]; return d; }
+  if(d&&d.users){ USERS.forEach(function(n){ if(!d.users[n]) d.users[n]={stats:{}}; }); d.lists=d.lists||[]; d.voice=d.voice||""; d.human=d.human!==false; if(USERS.indexOf(d.cur)<0)d.cur=USERS[0]; return d; }
   d=blank();
   try{ /* migrate lists from the first version */
     var o=JSON.parse(localStorage.getItem(OLD)||"null");
@@ -173,6 +173,7 @@ function pickUSVoice(){
   var us=vs.filter(function(v){ return /^en[-_]US$/i.test(v.lang); });
   if(!us.length) return null;
   if(DB.voice){ var chosen=vs.filter(function(v){return v.name===DB.voice;})[0]; if(chosen) return chosen; }
+  var best=us.filter(function(v){return /Premium|Enhanced/i.test(v.name);})[0]; if(best) return best;
   var pref=/Samantha|Google US English|Aria|Jenny|Ava|Allison|Zira|Alex|Siri|Natural/i;
   return us.filter(function(v){return pref.test(v.name);})[0]||us[0];
 }
@@ -180,7 +181,42 @@ if("speechSynthesis" in window){
   usVoice=pickUSVoice();
   try{ speechSynthesis.addEventListener("voiceschanged",function(){ usVoice=pickUSVoice(); if(S&&S.view==="home") render(); }); }catch(e){}
 }
+/* recorded human pronunciations (US only); falls back to the device voice */
+var audioCache={}, curAudio=null;
+var inflight={};
+function humanUrl(word){
+  var k=norm(word);
+  if(!/^[a-z'\-]+$/.test(k)) return Promise.resolve(null);
+  if(k in audioCache) return Promise.resolve(audioCache[k]);
+  if(inflight[k]) return inflight[k];
+  inflight[k]=(async function(){
+    try{
+      var ctl=new AbortController(), to=setTimeout(function(){ctl.abort();},3500);
+      var r=await fetch("https://api.dictionaryapi.dev/v2/entries/en/"+encodeURIComponent(k),{signal:ctl.signal});
+      clearTimeout(to);
+      if(!r.ok) throw new Error("no entry");
+      var j=await r.json(), url=null;
+      (j||[]).forEach(function(e){ (e.phonetics||[]).forEach(function(p){
+        if(!url&&p.audio&&/^https:\/\//.test(p.audio)&&/-us\.mp3$/i.test(p.audio)) url=p.audio; }); });
+      audioCache[k]=url; return url;
+    }catch(e){ audioCache[k]=null; return null; }
+    finally{ delete inflight[k]; }
+  })();
+  return inflight[k];
+}
+function prefetch(word){ if(DB.human!==false) humanUrl(word); }
+async function playHuman(word, slow){
+  if(DB.human===false) return false;
+  try{
+    var url=await humanUrl(word); if(!url) return false;
+    if(curAudio){ try{curAudio.pause();}catch(e){} }
+    if("speechSynthesis" in window) speechSynthesis.cancel();
+    var a=new Audio(url); curAudio=a; a.playbackRate=slow?0.7:1;
+    await a.play(); return true;
+  }catch(e){ return false; }
+}
 async function say(text, slow){
+  if(await playHuman(text,slow)) return true;
   if(ttsObj && !DB.voice){ try{ await ttsObj.speak(text,{rate:slow?0.7:0.95,language:"en-US"}); return true; }catch(e){} }
   if("speechSynthesis" in window){
     try{
@@ -272,7 +308,7 @@ function editList(l){
 function newRound(words,label,redoMode){
   if(!words.length) return;
   S.q={words:words,label:label,redoMode:!!redoMode,queue:shuffle(words),i:0,right:0,missed:[],phase:"ask",typed:"",info:"",sent:"",ok:false};
-  S.view="quiz"; render(); speakCurrent(false);
+  S.view="quiz"; render(); prefetch(S.q.queue[0].w); if(S.q.queue[1]) prefetch(S.q.queue[1].w); speakCurrent(false);
 }
 function cur(){ return S.q.queue[S.q.i]; }
 function display(w){ return [w.w].concat(w.alts||[]).join(" / "); }
@@ -294,7 +330,7 @@ function submitAnswer(){
 function nextWord(){
   var q=S.q; q.i++; q.typed=""; q.info=""; q.sent=""; q.phase="ask";
   if(q.i>=q.queue.length){ S.view="results"; render(); return; }
-  render(); speakCurrent(false);
+  render(); if(q.queue[q.i+1]) prefetch(q.queue[q.i+1].w); speakCurrent(false);
 }
 function paintInfo(){
   var el=document.getElementById("info"); if(!el||!S.q) return;
@@ -444,10 +480,14 @@ function viewHome(root){
       h("option",{value:""},"Automatic (US English)"),
       vs.map(function(v){ return h("option",{value:v.name},v.name+" ("+v.lang.replace("_","-")+")"); }));
     vsel.value=DB.voice;
-    root.append(h("div",{class:"card"},h("h2",{},"Voice"),vsel,
+    var human=h("input",{type:"checkbox",id:"human",onchange:function(e){ DB.human=e.target.checked; save(); }});
+    human.checked=DB.human!==false;
+    root.append(h("div",{class:"card"},h("h2",{},"Voice"),
+      h("label",{style:"display:flex;gap:8px;align-items:center;margin-bottom:10px"},human,"Use recorded human voice when available"),
+      vsel,
       h("div",{class:"row",style:"margin-top:10px"},
         h("button",{class:"small",onclick:function(){ say("Spell the word necessary.",false); }},"🔊 Test voice")),
-      h("p",{class:"meta",style:"margin:10px 0 0"},"For an American accent, pick one marked en-US, such as Samantha or Ava. "+(vs.length?"":"No voices were found on this device."))));
+      h("p",{class:"meta",style:"margin:10px 0 0"},"Recorded voices are American but not available for every word; other words use the device voice below. For a more natural device voice, pick one marked Enhanced or Premium, or en-US. "+(vs.length?"":"No voices were found on this device."))));
   }
   root.append(h("p",{class:"foot"},memoryOnly?"Couldn’t save to this browser, so progress will be lost when you close the page."
     :"Progress is saved in this browser on this device, separately for each player."));
