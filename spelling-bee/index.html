@@ -123,11 +123,11 @@ var USERS=["Avani","Aditi"];
 
 /* ---------- storage (per browser; always wrapped) ---------- */
 var KEY="spellingbee.v2", OLD="spellingbee.v1", memoryOnly=false;
-function blank(){ var u={}; USERS.forEach(function(n){u[n]={stats:{}};}); return {lists:[],users:u,cur:USERS[0]}; }
+function blank(){ var u={}; USERS.forEach(function(n){u[n]={stats:{}};}); return {lists:[],users:u,cur:USERS[0],voice:""}; }
 function load(){
   var d=null;
   try{ d=JSON.parse(localStorage.getItem(KEY)||"null"); }catch(e){}
-  if(d&&d.users){ USERS.forEach(function(n){ if(!d.users[n]) d.users[n]={stats:{}}; }); d.lists=d.lists||[]; if(USERS.indexOf(d.cur)<0)d.cur=USERS[0]; return d; }
+  if(d&&d.users){ USERS.forEach(function(n){ if(!d.users[n]) d.users[n]={stats:{}}; }); d.lists=d.lists||[]; d.voice=d.voice||""; if(USERS.indexOf(d.cur)<0)d.cur=USERS[0]; return d; }
   d=blank();
   try{ /* migrate lists from the first version */
     var o=JSON.parse(localStorage.getItem(OLD)||"null");
@@ -172,20 +172,21 @@ function pickUSVoice(){
   var vs=speechSynthesis.getVoices()||[];
   var us=vs.filter(function(v){ return /^en[-_]US$/i.test(v.lang); });
   if(!us.length) return null;
+  if(DB.voice){ var chosen=vs.filter(function(v){return v.name===DB.voice;})[0]; if(chosen) return chosen; }
   var pref=/Samantha|Google US English|Aria|Jenny|Ava|Allison|Zira|Alex|Siri|Natural/i;
   return us.filter(function(v){return pref.test(v.name);})[0]||us[0];
 }
 if("speechSynthesis" in window){
   usVoice=pickUSVoice();
-  try{ speechSynthesis.addEventListener("voiceschanged",function(){ usVoice=pickUSVoice(); }); }catch(e){}
+  try{ speechSynthesis.addEventListener("voiceschanged",function(){ usVoice=pickUSVoice(); if(S&&S.view==="home") render(); }); }catch(e){}
 }
 async function say(text, slow){
-  if(ttsObj){ try{ await ttsObj.speak(text,{rate:slow?0.7:0.95,language:"en-US"}); return true; }catch(e){} }
+  if(ttsObj && !DB.voice){ try{ await ttsObj.speak(text,{rate:slow?0.7:0.95,language:"en-US"}); return true; }catch(e){} }
   if("speechSynthesis" in window){
     try{
       speechSynthesis.cancel();
       var u=new SpeechSynthesisUtterance(text); u.rate=slow?0.6:0.9; u.lang="en-US";
-      var v=usVoice||pickUSVoice(); if(v) u.voice=v;
+      var v=pickUSVoice(); if(v){ u.voice=v; u.lang=v.lang; }
       speechSynthesis.speak(u); return true;
     }catch(e){}
   }
@@ -435,6 +436,18 @@ function viewHome(root){
         isOpen?wordsBox(l.words):null));
     });
     root.append(card);
+  }
+  if("speechSynthesis" in window){
+    var vs=(speechSynthesis.getVoices()||[]).filter(function(v){return /^en/i.test(v.lang);});
+    vs.sort(function(a,b){ var A=/^en[-_]US$/i.test(a.lang)?0:1, B=/^en[-_]US$/i.test(b.lang)?0:1; return A-B||a.name.localeCompare(b.name); });
+    var vsel=h("select",{"aria-label":"Voice",onchange:function(e){ DB.voice=e.target.value; save(); usVoice=pickUSVoice(); }},
+      h("option",{value:""},"Automatic (US English)"),
+      vs.map(function(v){ return h("option",{value:v.name},v.name+" ("+v.lang.replace("_","-")+")"); }));
+    vsel.value=DB.voice;
+    root.append(h("div",{class:"card"},h("h2",{},"Voice"),vsel,
+      h("div",{class:"row",style:"margin-top:10px"},
+        h("button",{class:"small",onclick:function(){ say("Spell the word necessary.",false); }},"🔊 Test voice")),
+      h("p",{class:"meta",style:"margin:10px 0 0"},"For an American accent, pick one marked en-US, such as Samantha or Ava. "+(vs.length?"":"No voices were found on this device."))));
   }
   root.append(h("p",{class:"foot"},memoryOnly?"Couldn’t save to this browser, so progress will be lost when you close the page."
     :"Progress is saved in this browser on this device, separately for each player."));
