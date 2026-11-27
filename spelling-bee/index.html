@@ -205,15 +205,34 @@ function humanUrl(word){
   return inflight[k];
 }
 function prefetch(word){ if(DB.human!==false) humanUrl(word); }
+var player=null, googleBad={};
+function tryPlay(url,slow){
+  return new Promise(function(res){
+    if(!player) player=new Audio();
+    var a=player, done=false;
+    function fin(v){ if(done) return; done=true; a.removeEventListener("error",onerr); res(v); }
+    function onerr(){ fin(false); }
+    a.addEventListener("error",onerr);
+    try{
+      a.pause(); a.defaultPlaybackRate=slow?0.7:1; a.src=url; a.playbackRate=slow?0.7:1;
+      var p=a.play();
+      if(p&&p.then) p.then(function(){fin(true);},function(){fin(false);}); else fin(true);
+    }catch(e){ fin(false); }
+  });
+}
 async function playHuman(word, slow){
   if(DB.human===false) return false;
-  try{
-    var url=await humanUrl(word); if(!url) return false;
-    if(curAudio){ try{curAudio.pause();}catch(e){} }
-    if("speechSynthesis" in window) speechSynthesis.cancel();
-    var a=new Audio(url); curAudio=a; a.playbackRate=slow?0.7:1;
-    await a.play(); return true;
-  }catch(e){ return false; }
+  var k=norm(word);
+  if("speechSynthesis" in window) try{ speechSynthesis.cancel(); }catch(e){}
+  /* 1) Google's US dictionary pronunciation (unofficial link; played right away to keep iPhone audio allowed) */
+  if(/^[a-z]+$/.test(k) && !googleBad[k]){
+    var ok=await tryPlay("https://ssl.gstatic.com/dictionary/static/sounds/20200429/"+k+"--_us_1.mp3",slow);
+    if(ok) return true;
+    googleBad[k]=true;
+  }
+  /* 2) another recorded US voice */
+  try{ var url=await humanUrl(word); if(url) return await tryPlay(url,slow); }catch(e){}
+  return false;
 }
 async function say(text, slow){
   if(await playHuman(text,slow)) return true;
@@ -487,7 +506,7 @@ function viewHome(root){
       vsel,
       h("div",{class:"row",style:"margin-top:10px"},
         h("button",{class:"small",onclick:function(){ say("Spell the word necessary.",false); }},"🔊 Test voice")),
-      h("p",{class:"meta",style:"margin:10px 0 0"},"Recorded voices are American but not available for every word; other words use the device voice below. For a more natural device voice, pick one marked Enhanced or Premium, or en-US. "+(vs.length?"":"No voices were found on this device."))));
+      h("p",{class:"meta",style:"margin:10px 0 0"},"Recorded American voices (Google dictionary and others) are used when available; other words use the device voice below. For a more natural device voice, pick one marked Enhanced or Premium, or en-US. "+(vs.length?"":"No voices were found on this device."))));
   }
   root.append(h("p",{class:"foot"},memoryOnly?"Couldn’t save to this browser, so progress will be lost when you close the page."
     :"Progress is saved in this browser on this device, separately for each player."));
