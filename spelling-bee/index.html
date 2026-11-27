@@ -33,6 +33,7 @@ button.danger{background:var(--bad);color:#fff}
 button.small{padding:7px 12px;font-size:14px;border-radius:10px}
 button:disabled{opacity:.5;cursor:not-allowed}
 button.flag.on{background:var(--bad-l);border-color:var(--bad);color:var(--bad)}
+.linkbtn{display:inline-block;text-decoration:none;color:var(--ink);border:1.5px solid var(--line);border-radius:10px;padding:7px 12px;font-size:14px;font-weight:600}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .grow{flex:1}
 textarea,input[type=text],select{width:100%;font:inherit;color:var(--ink);background:var(--bg);
@@ -383,6 +384,10 @@ function flagBtn(w,labelOn,labelOff){
   b.title="Mark to redo"; b.setAttribute("aria-label","Mark "+w.w+" to redo");
   return b;
 }
+function googleLink(w,cls,text){
+  return h("a",{class:cls,href:"https://www.google.com/search?q="+encodeURIComponent("how to pronounce "+w.w),
+    target:"_blank",rel:"noopener noreferrer",title:"Hear it on Google (opens Google, which also shows the spelling)"},text);
+}
 function wordRow(w){
   return h("div",{class:"wrow"},
     w.n?h("span",{class:"num"},"#"+w.n):null,
@@ -390,6 +395,7 @@ function wordRow(w){
     w.verify?h("span",{class:"tag",title:"Hard to read in the photo; check against the original page"},"check"):null,
     h("button",{class:"ghost small","aria-label":"Play "+w.w,title:"Play",onclick:function(){say(w.w,false);}},"🔊"),
     h("button",{class:"ghost small","aria-label":"Play "+w.w+" slowly",title:"Play slowly",onclick:function(){say(w.w,true);}},"🐢"),
+    googleLink(w,"linkbtn","G↗"),
     flagBtn(w));
 }
 function redoButton(words,label){
@@ -526,6 +532,7 @@ function viewQuiz(root){
   stage.append(h("div",{class:"row",style:"justify-content:center"},
     h("button",{class:"small ghost",onclick:function(){speakCurrent(false);}},"Repeat"),
     h("button",{class:"small ghost",onclick:function(){speakCurrent(true);}},"Slowly"),
+    googleLink(w,"linkbtn","Hear on Google ↗"),
     (w.def||sampleFn)?h("button",{class:"small ghost",onclick:function(e){giveDefinition(e.currentTarget);}},"Definition"):null,
     sampleFn?h("button",{class:"small ghost",onclick:function(e){giveSentence(e.currentTarget);}},"Sentence"):null));
   stage.append(h("div",{id:"info",class:"info"},[q.info,q.sent].filter(Boolean).join("\n")));
