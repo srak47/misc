@@ -165,13 +165,27 @@ var sampleFn=null, ttsObj=null, canImages=false, audioFailed=false;
   if(S.view==="home") render();
 })();
 
-/* ---------- speech ---------- */
+/* ---------- speech (American English) ---------- */
+var usVoice=null;
+function pickUSVoice(){
+  if(!("speechSynthesis" in window)) return null;
+  var vs=speechSynthesis.getVoices()||[];
+  var us=vs.filter(function(v){ return /^en[-_]US$/i.test(v.lang); });
+  if(!us.length) return null;
+  var pref=/Samantha|Google US English|Aria|Jenny|Ava|Allison|Zira|Alex|Siri|Natural/i;
+  return us.filter(function(v){return pref.test(v.name);})[0]||us[0];
+}
+if("speechSynthesis" in window){
+  usVoice=pickUSVoice();
+  try{ speechSynthesis.addEventListener("voiceschanged",function(){ usVoice=pickUSVoice(); }); }catch(e){}
+}
 async function say(text, slow){
   if(ttsObj){ try{ await ttsObj.speak(text,{rate:slow?0.7:0.95,language:"en-US"}); return true; }catch(e){} }
   if("speechSynthesis" in window){
     try{
       speechSynthesis.cancel();
       var u=new SpeechSynthesisUtterance(text); u.rate=slow?0.6:0.9; u.lang="en-US";
+      var v=usVoice||pickUSVoice(); if(v) u.voice=v;
       speechSynthesis.speak(u); return true;
     }catch(e){}
   }
